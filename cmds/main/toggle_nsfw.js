@@ -1,23 +1,24 @@
-var handler = async (m, { text, chat, isAdmins, isOwner }) => {
-    // 1. Verificación de permisos
+const handler = async (m, { text, chat, isAdmins, isOwner }) => {
     if (!isAdmins && !isOwner) return m.reply('❌ Solo los admins pueden usar esto.')
-    
-    // 2. Lógica según lo que escribas después de .nsfw
-    if (!text) return m.reply('¿Qué quieres hacer?\nUsa: *.nsfw on* para activar\nUsa: *.nsfw off* para desactivar')
 
-    if (text === 'on' || text === 'enable') {
+    const action = String(text || '').trim().toLowerCase()
+    if (!action) return m.reply('Usa *.nsfw on* para activar o *.nsfw off* para desactivar.')
+
+    if (action === 'on' || action === 'enable') {
         chat.nsfw = true
-        m.reply('🔞 *Modo NSFW ACTIVADO en este grupo.*')
-    } else if (text === 'off' || text === 'disable') {
+        return m.reply('🔞 *Modo NSFW ACTIVADO en este grupo.*')
+    } else if (action === 'off' || action === 'disable') {
         chat.nsfw = false
-        m.reply('🛡️ *Modo NSFW DESACTIVADO en este grupo.*')
-    } else {
-        m.reply('❌ Opción no válida. Usa: *.nsfw on* u *.nsfw off*')
+        return m.reply('🛡️ *Modo NSFW DESACTIVADO en este grupo.*')
     }
+
+    return m.reply('❌ Opción no válida. Usa *.nsfw on* u *.nsfw off*.')
 }
 
-// Aquí cambiamos el comando principal a 'nsfw'
-handler.command = ['nsfw'] 
+handler.help = ['nsfw on', 'nsfw off']
+handler.tags = ['group']
+handler.command = ['nsfw']
 handler.group = true
 handler.admin = true
+
 export default handler

@@ -6,6 +6,7 @@ import ffmpegPath from 'ffmpeg-static'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { addStickerMetadata } from '../../core/stickers.js'
 
 const execFileAsync = promisify(execFile)
 const MAX_DURATION = 25
@@ -200,8 +201,9 @@ async function createAudioMessage(conn, buffer, info, extension) {
 
 async function sendAudioSticker(conn, chat, stickerBuffer, isAnimated, audioMessage) {
     patchAudioStickerProto()
+    const stickerWithMetadata = await addStickerMetadata(stickerBuffer)
     const prepared = await prepareWAMessageMedia(
-        { sticker: stickerBuffer, isAnimated },
+        { sticker: stickerWithMetadata, isAnimated },
         { upload: conn.waUploadToServer }
     )
     if (!prepared?.stickerMessage) throw new Error('Baileys no pudo preparar el sticker.')

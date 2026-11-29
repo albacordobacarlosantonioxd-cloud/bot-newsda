@@ -51,7 +51,24 @@ export async function evoGet(endpoint, params = {}, options = {}) {
     const response = await fetch(url, { headers, signal: AbortSignal.timeout(timeout) })
     if (!response.ok) throw new Error(`Evo respondió con HTTP ${response.status}`)
     if (responseType === 'arrayBuffer') return Buffer.from(await response.arrayBuffer())
+    if (responseType === 'auto') {
+        const contentType = response.headers.get('content-type')?.toLowerCase() || ''
+        const body = Buffer.from(await response.arrayBuffer())
+        if (isImageBuffer(body)) return body
+
+        const text = body.toString('utf8')
+        if (contentType.includes('json') || /^[\s\uFEFF]*[\[{]/.test(text)) return JSON.parse(text)
+        if (contentType.startsWith('text/')) return text
+        return body
+    }
     return response.json()
+}
+
+function isImageBuffer(buffer) {
+    if (buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return true
+    if (buffer.length >= 6 && ['GIF87a', 'GIF89a'].includes(buffer.toString('ascii', 0, 6))) return true
+    if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return true
+    return buffer.length >= 12 && buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP'
 }
 
 export async function evoPostForm(endpoint, fields = {}, { includeApiKey = true, timeout = 30000 } = {}) {
@@ -108,6 +125,9 @@ export function extractMediaUrl(payload) {
             if (typeof candidate === 'string' && /^https?:\/\//i.test(candidate)) return candidate
         }
         for (const key of nestedKeys) {
+            if (typeof value[key] === 'string' && /^https?:\/\//i.test(value[key])) {
+                return value[key]
+            }
             if (value[key] && typeof value[key] === 'object') {
                 const entry = { value: value[key], downloadContext: key === 'download' }
                 if (key === 'download') queue.unshift(entry)

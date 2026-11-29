@@ -12,7 +12,7 @@ var handler = async (m, { conn, isAdmins, isOwner }) => {
 }
 handler.help = ['kick']
 handler.tags = ['admin']
-handler.command = ['kick', 'sacar', 'eliminar']
+handler.command = ['kick', 'sacar', 'eliminar', 'echar']
 handler.group = true
 handler.admin = true
 handler.botAdmin = true

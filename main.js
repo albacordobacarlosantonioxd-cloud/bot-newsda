@@ -2,6 +2,7 @@ import "./settings.js";
 import { getCommand } from "./core/loader.js"; 
 import { addExperience, normalizeDatabase } from "./core/system/initdb.js";
 import { getGroupPermissionContext } from "./core/group-permissions.js";
+import { isOwnerJid } from "./core/owner.js";
 import { isDuplicateMessage } from "./core/message-dedupe.js";
 import { sanitizeMessagePayload } from "./core/text.js";
 import audioStickerHandler from "./cmds/stickers/audiosticker.js";
@@ -40,12 +41,20 @@ export default async function main(sock, m, chatUpdate) {
 
         // --- 2. REGISTRO DE USUARIO Y CHAT ---
         if (!db.users[m.sender]) {
-            db.users[m.sender] = { exp: 0, level: 0, comandos: 0, afk: -1, afkReason: '', lastwork: 0, money: 0 };
+            db.users[m.sender] = {
+                exp: 0, level: 0, comandos: 0, afk: -1, afkReason: '',
+                lastwork: 0, lastDaily: 0, lastRw: 0, money: 0, inventory: {},
+                economyOrder: '', claimedCharacters: []
+            };
         }
         let user = db.users[m.sender];
 
         if (m.isGroup && !db.chats[m.chat]) {
-            db.chats[m.chat] = { welcome: true, antiLink: false, isBanned: false, nsfw: false };
+            db.chats[m.chat] = {
+                welcome: true, goodbye: true, antiLink: false, antiSpam: false, antiSubBots: false,
+                antiFake: false, antiFakePrefixes: [], antiDelete: true, antiViewOnce: false,
+                isBanned: false, nsfw: false, autoReplyEnabled: false, autoReplyRules: []
+            };
         }
         let chat = m.isGroup ? db.chats[m.chat] : {};
 
@@ -65,8 +74,26 @@ export default async function main(sock, m, chatUpdate) {
         const prefixes = global.prefixes || ['.', '/', ',', '#'];
         const usedPrefix = prefixes.find(p => dict.startsWith(p));
         
-        // Si no tiene prefijo, no hacemos nada más
-        if (!usedPrefix) return;
+        if (!usedPrefix) {
+            const pendingPhoneRequest = global.pendingPremiumPhoneRequests?.get(m.sender)
+            if (!m.isGroup && pendingPhoneRequest?.chat === m.chat) {
+                const codeCommand = await getCommand('code')
+                const runMethod = codeCommand?.handler || codeCommand?.run || (typeof codeCommand === 'function' ? codeCommand : null)
+                if (!runMethod) {
+                    console.error('[PREMIUM] No se encontró el manejador para recibir el número de vinculación.')
+                    return m.reply('⚠️ No pude procesar tu número. Inténtalo de nuevo más tarde.')
+                }
+                await runMethod(m, {
+                    sock: commandConn, conn: commandConn, client: commandConn,
+                    text: dict, args: [], usedPrefix: '',
+                    command: 'codepremreply',
+                    participants: [], isOwner: false, isAdmins: false, isBotAdmins: false,
+                    isAdmin: false, isBotAdmin: false,
+                    db, user, chat
+                })
+            }
+            return
+        }
         console.log(chalk.blue(`[DEBUG] Comando: ${dict} | Usuario: ${m.pushName}`));
 
         const noPrefixText = dict.slice(usedPrefix.length).trim();
@@ -78,33 +105,35 @@ export default async function main(sock, m, chatUpdate) {
         const commandFile = await getCommand(commandName);
         
         if (commandFile) {
-            // Verificación de baneos
-            if (user?.banned) return; 
-            if (m.isGroup && chat?.isBanned) return; 
-
             // --- 6. PERMISOS Y ROLES ---
             const numberBot = sock.user.id?.includes('@')
                 ? sock.user.id
                 : `${sock.user.id?.split(':')[0]}@s.whatsapp.net`;
-            const ownerList = Array.isArray(global.owner) ? global.owner : [];
-            const normalizeJid = jid => typeof jid === 'string' ? jid.replace(/:\d+@/, '@') : '';
-            const ownerJids = ownerList.map(v => {
-                const owner = Array.isArray(v) ? v[0] : v;
-                return String(owner).includes('@') ? owner : `${String(owner).replace(/[^0-9]/g, '')}@s.whatsapp.net`;
-            });
-            const isOwner = [numberBot, ...ownerJids].some(jid => normalizeJid(jid) === normalizeJid(m.sender));
+            const ownerSenderJids = [
+                m.sender,
+                m.key?.participantAlt,
+                m.key?.remoteJidAlt,
+                m.key?.participantPn,
+                m.key?.senderPn,
+                m.key?.participantLid,
+                m.key?.senderLid
+            ];
+            const isOwner = isOwnerJid(ownerSenderJids, numberBot, global.owner);
             
             const groupPermissions = m.isGroup
                 ? await getGroupPermissionContext(sock, m.chat, m.sender, numberBot)
                 : { participants: [], isAdmin: false, isBotAdmin: false, metadataError: null };
             const { participants, isAdmin: isAdmins, isBotAdmin: isBotAdmins, metadataError } = groupPermissions;
 
+            if (user?.banned && !isOwner) return m.reply('⛔ Tu cuenta está bloqueada para usar comandos.')
+            if (m.isGroup && chat?.isBanned) return
             if (commandFile.group && !m.isGroup) return m.reply('⚠️ Este comando solo se puede usar en grupos.');
             if (metadataError && ((commandFile.admin && !isOwner) || commandFile.botAdmin)) {
                 console.error('[GROUP] No se pudo verificar la metadata del grupo:', metadataError.message);
                 return m.reply('⚠️ No pude verificar los permisos del grupo. Inténtalo de nuevo más tarde.');
             }
             if (commandFile.admin && !(isOwner || isAdmins)) return m.reply('✨ *Solo administradores del grupo.*');
+            if (commandFile.owner && !isOwner) return m.reply('❌ Solo el propietario puede usar este comando.');
             if (commandFile.botAdmin && !isBotAdmins) return m.reply('⚠️ Necesito ser *administrador del grupo* para ejecutar este comando.');
 
             // --- 7. RECOMPENSAS POR COMANDO ---

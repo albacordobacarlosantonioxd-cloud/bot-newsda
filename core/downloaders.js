@@ -188,6 +188,8 @@ export function formatMediaDetails(item, platform = 'YouTube') {
         `Autor: ${displayValue(artist)}`,
         `Duración: ${displayValue(duration)}`
     ]
+    const sourceUrl = firstValue(item, ['sourceUrl'])
+    if (sourceUrl !== null) lines.push(`Enlace: ${displayValue(sourceUrl)}`)
     if (album !== null) lines.push(`Álbum: ${displayValue(album)}`)
     const likes = firstValue(item, ['likes', 'like', 'likeCount', 'like_count'])
     const views = firstValue(item, ['views', 'viewCount', 'view_count', 'plays', 'playCount'])

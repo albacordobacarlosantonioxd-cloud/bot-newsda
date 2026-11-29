@@ -33,7 +33,7 @@ const handler = async (m, { conn, text, usedPrefix, command }) => {
         const audioUrl = extractMediaUrl(data)
         if (!audioUrl) return m.reply('La API no devolvió un enlace de audio.')
 
-        const details = { ...(searchItem || {}), ...audio }
+        const details = { ...(searchItem || {}), ...audio, sourceUrl: youtubeUrl }
         if (getMediaThumbnail(details)) {
             await conn.sendMessage(m.chat, {
                 image: { url: getMediaThumbnail(details) },
@@ -56,8 +56,8 @@ const handler = async (m, { conn, text, usedPrefix, command }) => {
     }
 }
 
-handler.help = ['ytmp3 <búsqueda o URL>']
+handler.help = ['ytmp3 <búsqueda o URL>', 'ytaudio <búsqueda o URL>']
 handler.tags = ['descargas']
-handler.command = ['ytmp3']
+handler.command = ['ytmp3', 'ytaudio']
 
 export default handler

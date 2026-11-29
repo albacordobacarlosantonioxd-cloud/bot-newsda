@@ -1,5 +1,6 @@
 import fs from 'fs'
 import path from 'path'
+import { normalizeUserJid } from '../user-jid.js'
 
 /**
  * 🗄️ SISTEMA DE BASE DE DATOS - Charly-Bot Maestro V2
@@ -7,6 +8,8 @@ import path from 'path'
  */
 
 const dbPath = path.join(process.cwd(), 'database.json')
+const backupsPath = path.join(process.cwd(), 'backups')
+const backupRetention = 4
 
 const isRecord = value => value && typeof value === 'object' && !Array.isArray(value)
 
@@ -26,11 +29,63 @@ export function normalizeDatabase(database = {}) {
         users: { ...users, ...legacyUsers },
         chats: { ...chats, ...legacyChats },
         stats: { totalCommands: 0, startTime: Date.now(), ...stats, ...legacyStats },
-        settings: { status: true, pconly: false, gconly: false, anticall: true, ...settings, ...legacySettings }
+        settings: { status: true, pconly: false, gconly: false, anticall: true, antiPrivate: false, statusSaver: false, ...settings, ...legacySettings },
+        premiumTokens: isRecord(source.premiumTokens) ? source.premiumTokens : {},
+        userAliases: isRecord(source.userAliases) ? source.userAliases : {}
     }
 
     delete normalized.data
     return normalized
+}
+
+export function saveDatabase() {
+    const temporaryPath = `${dbPath}.${process.pid}.tmp`
+    try {
+        fs.writeFileSync(temporaryPath, JSON.stringify(global.db, null, 2))
+        fs.renameSync(temporaryPath, dbPath)
+    } catch (error) {
+        try {
+            fs.rmSync(temporaryPath, { force: true })
+        } catch {}
+        throw error
+    }
+}
+
+export function createDatabaseBackup({
+    sourcePath = dbPath,
+    backupDirectory = backupsPath,
+    retention = backupRetention,
+    now = new Date()
+} = {}) {
+    if (!Number.isInteger(retention) || retention < 1) {
+        throw new Error('La retención de respaldos debe ser un entero positivo.')
+    }
+    if (!fs.existsSync(sourcePath)) throw new Error('No existe la base de datos para respaldar.')
+
+    fs.mkdirSync(backupDirectory, { recursive: true })
+    const backupName = `database-${now.toISOString().slice(0, 10)}.json`
+    const backupPath = path.join(backupDirectory, backupName)
+    const temporaryPath = `${backupPath}.${process.pid}.tmp`
+
+    if (!fs.existsSync(backupPath)) {
+        try {
+            fs.copyFileSync(sourcePath, temporaryPath)
+            fs.renameSync(temporaryPath, backupPath)
+        } finally {
+            try {
+                fs.rmSync(temporaryPath, { force: true })
+            } catch {}
+        }
+    }
+
+    const backups = fs.readdirSync(backupDirectory)
+        .filter(name => /^database-\d{4}-\d{2}-\d{2}\.json$/.test(name))
+        .sort((left, right) => right.localeCompare(left))
+    for (const outdated of backups.slice(retention)) {
+        fs.unlinkSync(path.join(backupDirectory, outdated))
+    }
+
+    return backupPath
 }
 
 /**
@@ -67,30 +122,53 @@ const initDB = () => {
     const databaseExists = fs.existsSync(dbPath)
     let database = {}
     let needsMigration = false
+    let loadFailed = false
     try {
         if (databaseExists) {
             database = JSON.parse(fs.readFileSync(dbPath, 'utf8'))
             needsMigration = isRecord(database) && Object.hasOwn(database, 'data')
         }
     } catch (e) {
+        loadFailed = true
         console.error('⚠️ [ERROR DB] No se pudo leer la base de datos:', e)
     }
 
     global.db = normalizeDatabase(database)
-    if (!databaseExists || needsMigration) {
-        fs.writeFileSync(dbPath, JSON.stringify(global.db, null, 2))
-        if (!databaseExists) console.log('📂 [SISTEMA] Base de datos inicializada.')
+    try {
+        if (loadFailed && databaseExists) {
+            const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
+            const recoveryPath = path.join(backupsPath, `database-corrupt-${timestamp}.json`)
+            fs.mkdirSync(backupsPath, { recursive: true })
+            fs.copyFileSync(dbPath, recoveryPath)
+        }
+        if (!databaseExists || needsMigration || loadFailed) {
+            saveDatabase()
+            if (!databaseExists) console.log('📂 [SISTEMA] Base de datos inicializada.')
+        }
+        createDatabaseBackup()
+    } catch (error) {
+        console.error('⚠️ [ERROR DB] No se pudo guardar o respaldar la base de datos:', error)
     }
 
     // Guardado automático cada 45 segundos
     const saveInterval = setInterval(() => {
         try {
-            fs.writeFileSync(dbPath, JSON.stringify(global.db, null, 2))
+            saveDatabase()
         } catch (err) {
             console.error('⚠️ [ERROR DB] Falló el guardado automático:', err)
         }
     }, 45000)
     saveInterval.unref?.()
+
+    const backupInterval = setInterval(() => {
+        try {
+            saveDatabase()
+            createDatabaseBackup()
+        } catch (error) {
+            console.error('⚠️ [ERROR DB] Falló el respaldo diario:', error)
+        }
+    }, 24 * 60 * 60 * 1000)
+    backupInterval.unref?.()
 }
 
 const loadDatabase = (m) => {
@@ -98,10 +176,38 @@ const loadDatabase = (m) => {
         if (!global.db || global.db.data || !isRecord(global.db.users) || !isRecord(global.db.chats) || !isRecord(global.db.stats) || !isRecord(global.db.settings)) {
             global.db = normalizeDatabase(global.db)
         }
+        if (!isRecord(global.db.premiumTokens)) global.db.premiumTokens = {}
+        if (!isRecord(global.db.userAliases)) global.db.userAliases = {}
+        if (typeof global.db.settings.statusSaver !== 'boolean') global.db.settings.statusSaver = false
+        const senderJid = typeof m.sender === 'string' ? m.sender : ''
+        const senderAliases = [...new Set([
+            senderJid,
+            normalizeUserJid(senderJid),
+            normalizeUserJid(m.key?.participantPn),
+            normalizeUserJid(m.key?.senderPn)
+        ].filter(Boolean))]
+        if (senderJid) {
+            for (const alias of senderAliases) global.db.userAliases[alias] = senderJid
+        }
+        if (typeof m.chat === 'string') {
+            if (!isRecord(global.db.chats[m.chat])) global.db.chats[m.chat] = {}
+            const chatSettings = global.db.chats[m.chat]
+            if (typeof chatSettings.autoReplyEnabled !== 'boolean') chatSettings.autoReplyEnabled = false
+            if (!Array.isArray(chatSettings.autoReplyRules)) chatSettings.autoReplyRules = []
+        }
         const isNumber = x => typeof x === 'number' && !isNaN(x)
         let user = global.db.users[m.sender]
-        
-        if (typeof user !== 'object') global.db.users[m.sender] = {}
+        if (!isRecord(user)) {
+            user = senderAliases
+                .map(alias => global.db.users[alias])
+                .find(isRecord) || {}
+        }
+        for (const alias of senderAliases) {
+            if (alias === m.sender || !isRecord(global.db.users[alias])) continue
+            user = { ...global.db.users[alias], ...user }
+            delete global.db.users[alias]
+        }
+        global.db.users[m.sender] = user
         if (user) {
             // --- CAMPOS RPG ---
             if (!isNumber(user.exp)) user.exp = 0
@@ -109,6 +215,11 @@ const loadDatabase = (m) => {
             if (!isNumber(user.limit)) user.limit = 15
             if (!isNumber(user.money)) user.money = 0
             if (!isNumber(user.lastwork)) user.lastwork = 0 // Tiempo del comando work
+            if (!isNumber(user.lastDaily)) user.lastDaily = 0
+            if (!isNumber(user.lastRw)) user.lastRw = 0
+            if (!isRecord(user.inventory)) user.inventory = {}
+            if (typeof user.economyOrder !== 'string') user.economyOrder = ''
+            if (!Array.isArray(user.claimedCharacters)) user.claimedCharacters = []
             if (!isNumber(user.comandos)) user.comandos = 0
 
             // --- SISTEMA AFK ---
@@ -130,6 +241,14 @@ const loadDatabase = (m) => {
             // --- SEGURIDAD ---
             if (!isNumber(user.warn)) user.warn = 0
             if (!('premium' in user)) user.premium = false
+            if (typeof user.premium !== 'boolean') user.premium = false
+            if (user.premium && user.premiumUntil !== undefined && user.premiumUntil !== null) {
+                const premiumUntil = Number(user.premiumUntil)
+                if (!Number.isFinite(premiumUntil) || premiumUntil <= Date.now()) {
+                    user.premium = false
+                    delete user.premiumUntil
+                }
+            }
             if (!('banned' in user)) user.banned = false
             if (!('role' in user)) user.role = 'Novato'
             if (!('name' in user)) user.name = m.pushName || 'Usuario'
@@ -142,6 +261,11 @@ const loadDatabase = (m) => {
                 limit: 15,
                 money: 0,
                 lastwork: 0,
+                lastDaily: 0,
+                lastRw: 0,
+                inventory: {},
+                economyOrder: '',
+                claimedCharacters: [],
                 comandos: 0,
                 afk: -1,
                 afkReason: '',
@@ -164,16 +288,31 @@ const loadDatabase = (m) => {
         // --- REGISTRO DE CHAT (GRUPOS) ---
         if (m.isGroup) {
             let chat = global.db.chats[m.chat]
-            if (typeof chat !== 'object') global.db.chats[m.chat] = {}
+            if (!isRecord(chat)) global.db.chats[m.chat] = {}
+            chat = global.db.chats[m.chat]
             if (chat) {
                 if (!('welcome' in chat)) chat.welcome = true
+                if (!('goodbye' in chat)) chat.goodbye = true
                 if (!('antiLink' in chat)) chat.antiLink = false
+                if (!('antiSpam' in chat)) chat.antiSpam = false
+                if (!('antiSubBots' in chat)) chat.antiSubBots = false
+                if (!('antiFake' in chat)) chat.antiFake = false
+                if (!('antiFakePrefixes' in chat) || !Array.isArray(chat.antiFakePrefixes)) chat.antiFakePrefixes = []
+                if (!('antiDelete' in chat)) chat.antiDelete = true
+                if (!('antiViewOnce' in chat)) chat.antiViewOnce = false
                 if (!('isBanned' in chat)) chat.isBanned = false
                 if (!('nsfw' in chat)) chat.nsfw = false
             } else {
                 global.db.chats[m.chat] = {
                     welcome: true,
+                    goodbye: true,
                     antiLink: false,
+                    antiSpam: false,
+                    antiSubBots: false,
+                    antiFake: false,
+                    antiFakePrefixes: [],
+                    antiDelete: true,
+                    antiViewOnce: false,
                     isBanned: false,
                     nsfw: false
                 }

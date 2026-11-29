@@ -17,6 +17,7 @@ const categoryNames = {
 }
 const evoCategoryNames = {
     'Adulto': 'Contenido para adultos',
+    'Anime': 'Anime',
     'Búsquedas': 'Búsquedas',
     'Convertidores': 'Convertidores',
     'Descargas': 'Descargas',
@@ -29,9 +30,9 @@ const evoCategoryNames = {
 }
 const evoEndpointByCommand = new Map(evoEndpoints.flatMap(endpoint => [
     [endpoint.command, endpoint],
+    ...(endpoint.aliases || []).map(alias => [alias, endpoint]),
     ...(endpoint.existing || '').split(' / ').filter(Boolean).map(alias => [alias, endpoint])
 ]))
-const MENU_IMAGE_URL = 'https://i.postimg.cc/rsLZrVxy/mi-imagen-del-menu.png'
 const categoryIcons = {
     'Administración de grupos': '👥',
     'Búsquedas': '🔎',
@@ -39,6 +40,7 @@ const categoryIcons = {
     'Comandos Evo': '📡',
     'Contenido para adultos': '🔞',
     'Contenido SFW': '🌿',
+    'Anime': '🍥',
     'Convertidores': '🔄',
     'Descargas': '⬇️',
     'Generadores': '✨',
@@ -68,6 +70,7 @@ const endpointDescriptions = new Map(Object.entries({
     '/dl/tiktokv2': 'Descarga videos de TikTok con el método alternativo.',
     '/dl/threads': 'Descarga contenido multimedia de una publicación de Threads.',
     '/dl/youtubeplay': 'Busca una canción o video de YouTube y descarga el formato solicitado.',
+    '/dl/youtubeplay-private': 'Busca y descarga audio o video de YouTube mediante el endpoint privado.',
     '/dl/terabox': 'Descarga archivos compartidos de TeraBox.',
     '/dl/deezer': 'Descarga una pista de Deezer.',
     '/tools/country': 'Muestra información general o detallada de un país.',
@@ -114,12 +117,12 @@ const endpointDescriptions = new Map(Object.entries({
     '/stalking/roblox': 'Muestra información de un jugador de Roblox.',
     '/stalking/telegram': 'Muestra información de un canal público de Telegram.',
     '/stalking/github': 'Muestra información de un perfil de GitHub.',
-    '/ai/free': 'Responde preguntas con uno de los modelos gratuitos disponibles.',
+    '/ai/free': 'Responde consultas con el modelo gratuito pro; admite max_tokens, temperature y top_p opcionales.',
     '/ai/chatgpt': 'Responde preguntas usando ChatGPT.',
     '/ai/gptprompt': 'Responde con ChatGPT y el prompt personalizado indicado.',
     '/ai/copilot': 'Responde preguntas usando Microsoft Copilot.',
     '/ai/gemini': 'Responde preguntas usando Google Gemini.',
-    '/ai/gpt4-session': 'Conversa con GPT manteniendo el contexto de una sesión.',
+    '/ai/gpt4-session': 'Conversa con GPT con una sesión independiente por usuario y chat.',
     '/ai/image-to-prompt': 'Analiza una imagen y genera un prompt descriptivo.',
     '/ai/qwen': 'Responde preguntas usando el modelo Qwen.',
     '/ai/nanobanana': 'Edita una imagen con IA a partir de una instrucción.',
@@ -152,6 +155,7 @@ const endpointDescriptions = new Map(Object.entries({
     '/nsfw/random/femboy': 'Envía contenido adulto aleatorio de la categoría solicitada.',
     '/nsfw/danbooru': 'Busca imágenes por etiqueta en Danbooru.',
     '/nsfw/search/xvideos': 'Busca videos en Xvideos.',
+    '/sfw/interaction': 'Envía contenido de interacción de anime.',
     '/sfw/rnd': 'Envía contenido aleatorio apto para todo público.',
     '/sfw/rnd/v2': 'Envía contenido aleatorio apto para todo público con el buscador alternativo.',
     '/sfw/loli': 'Envía imágenes de anime no explícitas.',
@@ -185,7 +189,7 @@ function addCommandDescriptions(aliases, description) {
 }
 
 addCommandDescriptions('ytsearch yts youtube yt', 'Busca videos de YouTube y muestra sus datos.')
-addCommandDescriptions('ytmp3', 'Busca y descarga audio MP3 de YouTube.')
+addCommandDescriptions('ytmp3 ytaudio', 'Busca y descarga audio MP3 de YouTube.')
 addCommandDescriptions('ytmp4 video ytvideo', 'Busca y descarga videos de YouTube.')
 addCommandDescriptions('play', 'Busca en YouTube y envía la canción en audio.')
 addCommandDescriptions('play2', 'Busca en YouTube y envía el video correspondiente.')
@@ -214,9 +218,10 @@ addCommandDescriptions('promote daradmin', 'Concede el rol de administrador a un
 addCommandDescriptions('revoke renovar restablecer', 'Restablece el enlace de invitación del grupo.')
 addCommandDescriptions('setbannergp setppgp fotogp', 'Cambia la imagen del grupo usando una imagen enviada o citada.')
 addCommandDescriptions('setdescgp setgpdesc setdesc', 'Cambia la descripción del grupo.')
-addCommandDescriptions('tag hidetag h', 'Menciona a los miembros del grupo sin mostrar sus etiquetas en el texto.')
+addCommandDescriptions('tag hidetag h', 'Menciona a los miembros del grupo con texto o respondiendo a un mensaje.')
 addCommandDescriptions('acortar short shortlink tiny', 'Acorta una URL y puede asignarle un alias.')
-addCommandDescriptions('code', 'Ejecuta código en el entorno de evaluación configurado.')
+addCommandDescriptions('code codeprem', 'Crea un subbot por código de vinculación; los tokens premium piden el número en privado.')
+addCommandDescriptions('cancelprem', 'Cancela una solicitud de vinculación premium pendiente.')
 addCommandDescriptions('comprimir compress opti', 'Reduce el tamaño de una imagen.')
 addCommandDescriptions('comprimirpdf compdf optipdf', 'Reduce el tamaño de un archivo PDF.')
 addCommandDescriptions('googleimage img imagen foto', 'Busca imágenes en Google.')
@@ -234,12 +239,15 @@ addCommandDescriptions('menu help comandos h', 'Muestra los comandos por categor
 addCommandDescriptions('reload recargar', 'Recarga los comandos sin reiniciar el bot; solo el propietario.')
 addCommandDescriptions('ping p', 'Muestra el tiempo de respuesta del bot.')
 addCommandDescriptions('nsfw', 'Activa o desactiva el contenido para adultos en el grupo.')
+addCommandDescriptions('welcome bienvenida', 'Activa o desactiva los mensajes de bienvenida del grupo.')
+addCommandDescriptions('goodbye despedida', 'Activa o desactiva los mensajes de despedida del grupo.')
 addCommandDescriptions('afk', 'Activa o desactiva el estado de ausencia del usuario.')
 addCommandDescriptions('delbirth', 'Elimina la fecha de cumpleaños del perfil.')
 addCommandDescriptions('deldesc deldescription', 'Elimina la descripción del perfil.')
 addCommandDescriptions('delgenre', 'Elimina el género guardado en el perfil.')
 addCommandDescriptions('delhobby', 'Elimina el pasatiempo guardado en el perfil.')
 addCommandDescriptions('divorce divorciar', 'Finaliza el matrimonio registrado entre dos perfiles.')
+addCommandDescriptions('acept', 'Acepta una propuesta de matrimonio recibida.')
 addCommandDescriptions('lb leaderboard top', 'Muestra la clasificación de niveles del chat.')
 addCommandDescriptions('level lvl', 'Muestra el perfil con el nivel actual.')
 addCommandDescriptions('marry casarse', 'Propone matrimonio a otro usuario.')
@@ -249,11 +257,55 @@ addCommandDescriptions('setdescription', 'Guarda una descripción en el perfil.'
 addCommandDescriptions('setgenre', 'Guarda el género en el perfil.')
 addCommandDescriptions('sethobby', 'Guarda el pasatiempo en el perfil.')
 addCommandDescriptions('work trabajar chamba', 'Trabaja para obtener una recompensa del sistema de economía.')
-addCommandDescriptions('audiosticker stikeraudio stickeraudio saudio', 'Crea un sticker con audio usando medios enviados o citados.')
-addCommandDescriptions('bratv', 'Crea un sticker animado con texto al estilo Brat.')
-addCommandDescriptions('s', 'Convierte una imagen en sticker.')
-addCommandDescriptions('sticker', 'Crea un sticker a partir de una imagen o un video corto.')
-addCommandDescriptions('ss', 'Convierte un video corto en sticker animado.')
+addCommandDescriptions('balance bal saldo money', 'Consulta tu saldo, rango y orden.')
+addCommandDescriptions('daily diario', 'Reclama una recompensa cada 24 horas.')
+addCommandDescriptions('order orden faction faccion', 'Elige una orden y obtén sus bonificaciones económicas.')
+addCommandDescriptions('shop tienda', 'Consulta los artículos disponibles y sus precios.')
+addCommandDescriptions('buy comprar', 'Compra artículos de la tienda.')
+addCommandDescriptions('inventory inv inventario', 'Consulta los artículos que posees.')
+addCommandDescriptions('sell vender', 'Vende artículos de tu inventario.')
+addCommandDescriptions('pay pagar transfer transferir', 'Transfiere coronas a otro usuario.')
+addCommandDescriptions('richest topmoney toporo', 'Muestra los usuarios con más coronas.')
+addCommandDescriptions('economy economia', 'Muestra los comandos de la economía RPG.')
+addCommandDescriptions('rw', 'Encuentra un personaje original para reclamar en el grupo.')
+addCommandDescriptions('rollwaifu', 'Encuentra un personaje original para reclamar en el grupo.')
+addCommandDescriptions('claim', 'Reclama el personaje disponible en el grupo.')
+addCommandDescriptions('reclamar', 'Reclama el personaje disponible en el grupo.')
+addCommandDescriptions('myclaims coleccion', 'Muestra tu colección de personajes.')
+addCommandDescriptions('mywaifus miswaifus', 'Muestra tu colección de personajes.')
+addCommandDescriptions('listawaifus', 'Muestra los personajes disponibles para coleccionar.')
+addCommandDescriptions('topwaifus waifustop waifusboard', 'Muestra el ranking de colecciones de personajes.')
+addCommandDescriptions('anti', 'Muestra el estado de las protecciones del grupo.')
+addCommandDescriptions('antilink', 'Activa o desactiva el filtro de enlaces.')
+addCommandDescriptions('antispam', 'Activa o desactiva el filtro de mensajes repetidos.')
+addCommandDescriptions('antisubbots', 'Filtra promociones de subbots y códigos de vinculación.')
+addCommandDescriptions('antifake antifakes', 'Configura los prefijos permitidos y alerta sobre otros números.')
+addCommandDescriptions('antidelete', 'Recupera mensajes eliminados recientemente del grupo.')
+addCommandDescriptions('antiviewonce', 'Bloquea mensajes de una sola visualización.')
+addCommandDescriptions('antiprivado', 'Bloquea mensajes privados dirigidos al bot; solo el propietario.')
+addCommandDescriptions('autoreply autoresponder', 'Configura respuestas automáticas por palabra clave en este chat.')
+addCommandDescriptions('statussaver estadosaver', 'Reenvía al privado del propietario los estados recibidos; solo el propietario.')
+addCommandDescriptions('trivia', 'Inicia una trivia en el chat con premio de coronas y XP.')
+addCommandDescriptions('acertijo acert adivinanza', 'Inicia una trivia en el chat con premio de coronas y XP.')
+addCommandDescriptions('status botstatus', 'Muestra el estado técnico del bot; solo el propietario.')
+addCommandDescriptions('evocheck evohealth', 'Comprueba la conexión autenticada con Evo; solo el propietario.')
+addCommandDescriptions('premium', 'Consulta el estado y vencimiento de tu premium.')
+addCommandDescriptions('genpremium premiumtoken', 'Genera un token premium de un solo uso, válido de 1 día a 6 meses; solo el propietario.')
+addCommandDescriptions('addpremium premiumadd', 'Activa o extiende premium para un usuario; solo el propietario.')
+addCommandDescriptions('delpremium premiumdel', 'Retira premium de un usuario; solo el propietario.')
+addCommandDescriptions('premiumlist premiums', 'Lista las cuentas premium activas; solo el propietario.')
+addCommandDescriptions('revokepremium revoketoken', 'Revoca un token premium sin canjear; solo el propietario.')
+addCommandDescriptions('subbots listsubbots', 'Lista los subbots conectados; solo el propietario.')
+addCommandDescriptions('stopbot stopsubbot', 'Detiene un subbot sin borrar su sesión; solo el propietario.')
+addCommandDescriptions('ban', 'Bloquea a un usuario para que no use comandos; solo el propietario.')
+addCommandDescriptions('unban', 'Retira el bloqueo de un usuario; solo el propietario.')
+addCommandDescriptions('banlist', 'Lista los usuarios bloqueados; solo el propietario.')
+addCommandDescriptions('audiosticker stikeraudio stickeraudio saudio', 'Crea un sticker con audio y atribución Charly Developer.')
+addCommandDescriptions('brat btrat', 'Crea un sticker estático al estilo Brat con atribución Charly Developer.')
+addCommandDescriptions('bratv', 'Crea un sticker animado al estilo Brat con atribución Charly Developer.')
+addCommandDescriptions('s', 'Convierte una imagen en sticker con atribución Charly Developer.')
+addCommandDescriptions('sticker', 'Convierte una imagen o un video corto en sticker con atribución Charly Developer.')
+addCommandDescriptions('ss', 'Convierte un video corto en sticker animado con atribución Charly Developer.')
 addCommandDescriptions('stickerly stly ssearch', 'Busca paquetes de stickers en Sticker.ly.')
 addCommandDescriptions('clima weather', 'Consulta el pronóstico del tiempo de una ciudad.')
 addCommandDescriptions('githubstalk ghstalk github', 'Muestra información pública de un perfil de GitHub.')
@@ -275,32 +327,48 @@ const localFileDescriptions = new Map([
     ['grupo/del.js', 'Elimina el mensaje citado en un grupo.'],
     ['grupo/demote.js', 'Quita el rol de administrador a un miembro del grupo.'],
     ['grupo/group_toggle.js', 'Abre o cierra el grupo para el envío de mensajes.'],
+    ['grupo/info.js', 'Muestra los datos y la cantidad de administradores del grupo.'],
     ['grupo/kick.js', 'Retira del grupo a los miembros mencionados.'],
     ['grupo/link.js', 'Muestra el enlace de invitación del grupo.'],
+    ['grupo/poll.js', 'Crea una encuesta nativa para el grupo.'],
     ['grupo/promote.js', 'Concede el rol de administrador a un miembro del grupo.'],
     ['grupo/revoke.js', 'Restablece el enlace de invitación del grupo.'],
     ['grupo/setbannergp.js', 'Cambia la imagen del grupo usando una imagen enviada o citada.'],
     ['grupo/setdescgp.js', 'Cambia la descripción del grupo.'],
-    ['grupo/tag.js', 'Menciona a los miembros del grupo sin mostrar sus etiquetas en el texto.'],
+    ['grupo/tag.js', 'Menciona a los miembros del grupo con texto o respondiendo a un mensaje.'],
+    ['grupo/warn.js', 'Registra, consulta y retira advertencias de miembros del grupo.'],
     ['herramientas/acortador.js', 'Acorta una URL y puede asignarle un alias.'],
-    ['herramientas/code.js', 'Ejecuta código en el entorno de evaluación configurado.'],
+    ['herramientas/code.js', 'Crea un subbot por código de vinculación y permite canjear tokens premium.'],
     ['herramientas/compressimagen.js', 'Reduce el tamaño de una imagen.'],
     ['herramientas/compresspdf.js', 'Reduce el tamaño de un archivo PDF.'],
     ['herramientas/imagen.js', 'Busca imágenes en Google.'],
     ['herramientas/pfp.js', 'Muestra la foto de perfil de un usuario.'],
-    ['herramientas/qr.js', 'Genera un código QR a partir del texto indicado.'],
+    ['herramientas/qr.js', 'Vincula un subbot con QR; qrprem canjea un token premium sin pedir el número.'],
     ['herramientas/rbg.js', 'Elimina el fondo de una imagen.'],
     ['herramientas/readmail.js', 'Lee mensajes de una dirección de correo temporal.'],
     ['herramientas/ssweb.js', 'Toma una captura de pantalla de un sitio web.'],
     ['herramientas/tempmail.js', 'Genera una dirección de correo temporal.'],
     ['herramientas/translate.js', 'Traduce el texto al idioma solicitado.'],
+    ['herramientas/toimg.js', 'Convierte un sticker WebP en una imagen PNG.'],
     ['herramientas/upscaler.js', 'Mejora la resolución de una imagen.'],
     ['herramientas/ver.js', 'Descarga y muestra el contenido de un mensaje de visualización única.'],
     ['herramientas/ytsearch.js', 'Busca videos de YouTube y muestra sus datos.'],
     ['ia/claude.js', 'Responde preguntas usando Claude.'],
     ['interaccion/interaccionnsfw.js', 'Envía contenido adulto de la interacción seleccionada.'],
+    ['interaccion/math.js', 'Inicia un reto matemático con premio de coronas y XP.'],
+    ['interaccion/ppt.js', 'Juega piedra, papel o tijera contra el bot.'],
+    ['interaccion/social.js', 'Comandos sociales, preguntas, retos y signo zodiacal.'],
+    ['interaccion/trivia.js', 'Inicia una trivia en el chat con premio de coronas y XP.'],
     ['main/menu.js', 'Muestra el menú por categorías con datos del perfil y del bot.'],
     ['main/ping.js', 'Muestra el tiempo de respuesta del bot.'],
+    ['main/status.js', 'Muestra el estado técnico del bot; solo el propietario.'],
+    ['main/evocheck.js', 'Comprueba la conexión autenticada con Evo; solo el propietario.'],
+    ['main/autoreply.js', 'Configura respuestas automáticas por palabra clave en este chat.'],
+    ['main/ban.js', 'Bloquea o desbloquea usuarios; solo el propietario.'],
+    ['main/genpremium.js', 'Administra tokens y accesos premium; solo el propietario.'],
+    ['main/premium.js', 'Consulta el estado premium de la cuenta.'],
+    ['main/status-saver.js', 'Reenvía al privado del propietario los estados recibidos; solo el propietario.'],
+    ['main/subbots.js', 'Lista y detiene subbots activos; solo el propietario.'],
     ['main/toggle_nsfw.js', 'Activa o desactiva el contenido para adultos en el grupo.'],
     ['perfil/afk.js', 'Activa o desactiva el estado de ausencia del usuario.'],
     ['perfil/delbirth.js', 'Elimina la fecha de cumpleaños del perfil.'],
@@ -312,17 +380,22 @@ const localFileDescriptions = new Map([
     ['perfil/level.js', 'Muestra el perfil con el nivel actual.'],
     ['perfil/marry.js', 'Propone matrimonio a otro usuario.'],
     ['perfil/profile.js', 'Muestra el perfil, nivel y datos guardados del usuario.'],
+    ['perfil/rpg.js', 'Administra banco, expediciones, salud y tónicos del RPG.'],
     ['perfil/setbirth.js', 'Guarda la fecha de cumpleaños en el perfil.'],
     ['perfil/setdesc.js', 'Guarda una descripción en el perfil.'],
     ['perfil/setgenre.js', 'Guarda el género en el perfil.'],
     ['perfil/sethobby.js', 'Guarda el pasatiempo en el perfil.'],
     ['perfil/work.js', 'Trabaja para obtener una recompensa del sistema de economía.'],
-    ['stickers/audiosticker.js', 'Crea un sticker con audio usando medios enviados o citados.'],
-    ['stickers/bratv.js', 'Crea un sticker animado con texto al estilo Brat.'],
-    ['stickers/sticker.js', 'Convierte una imagen o un video corto en sticker.'],
+    ['stickers/audiosticker.js', 'Crea un sticker con audio y atribución Charly Developer.'],
+    ['stickers/brat.js', 'Crea un sticker estático al estilo Brat con atribución Charly Developer.'],
+    ['stickers/bratv.js', 'Crea un sticker animado al estilo Brat con atribución Charly Developer.'],
+    ['stickers/sticker.js', 'Convierte una imagen o un video corto en sticker con atribución Charly Developer.'],
     ['stickers/stikerly.js', 'Busca paquetes de stickers en Sticker.ly.'],
+    ['stickers/watermark.js', 'Cambia los datos de autor y paquete de un sticker.'],
     ['utilidades/clima.js', 'Consulta el pronóstico del tiempo de una ciudad.'],
     ['utilidades/githubstalk.js', 'Muestra información pública de un perfil de GitHub.'],
+    ['utilidades/githubsearch.js', 'Busca repositorios públicos de GitHub por nombre o tema.'],
+    ['utilidades/infoanime.js', 'Busca animes y muestra puntuación, sinopsis y estado.'],
     ['utilidades/igstalk.js', 'Muestra información pública de un perfil de Instagram.'],
     ['utilidades/ttstalk.js', 'Muestra información pública de un perfil de TikTok.']
 ])
@@ -411,7 +484,23 @@ function formatUptime(seconds) {
     return [days && `${days}d`, `${hours}h`, `${minutes}m`, `${remainder}s`].filter(Boolean).join(' ')
 }
 
-function formatMenu(groups, usedPrefix, m, totalCommands) {
+function normalizeSearchText(value) {
+    return String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+}
+
+function filterCommandGroups(groups, query) {
+    const normalizedQuery = normalizeSearchText(query)
+    return new Map([...groups]
+        .map(([category, commands]) => [
+            category,
+            commands.filter(({ aliases, description }) =>
+                aliases.some(alias => normalizeSearchText(alias).includes(normalizedQuery))
+                || normalizeSearchText(description).includes(normalizedQuery))
+        ])
+        .filter(([, commands]) => commands.length))
+}
+
+function formatMenu(groups, usedPrefix, m, totalCommands, searchQuery = '') {
     const user = global.db?.users?.[m.sender] || {}
     const userName = String(m.pushName || user.name || m.sender?.split('@')[0] || 'Usuario')
         .replace(/[\r\n]+/g, ' ')
@@ -431,7 +520,7 @@ function formatMenu(groups, usedPrefix, m, totalCommands) {
         `│ Activo: ${uptime}`,
         '╰━━━━━━━━━━━━━━━━━━━━━━━━╯',
         '',
-        '📚 Lista de comandos',
+        searchQuery ? `🔎 Resultados para "${searchQuery}"` : '📚 Lista de comandos',
         ''
     ]
 
@@ -448,31 +537,24 @@ function formatMenu(groups, usedPrefix, m, totalCommands) {
     return lines.join('\n').trimEnd()
 }
 
-var handler = async (m, { conn, usedPrefix }) => {
-    const groups = await getRegisteredCommands()
-    const commandCount = [...groups.values()].flat().reduce((total, entry) => total + entry.aliases.length, 0)
-    const text = formatMenu(groups, usedPrefix, m, commandCount)
-    try {
-        await conn.sendMessage(m.chat, {
-            text,
-            contextInfo: {
-                externalAdReply: {
-                    title: 'CHARLY BOT · GRIMORIO',
-                    body: `${commandCount} comandos · ${groups.size} categorías`,
-                    mediaType: 1,
-                    thumbnailUrl: MENU_IMAGE_URL,
-                    sourceUrl: MENU_IMAGE_URL,
-                    renderLargerThumbnail: true
-                }
-            }
-        }, { quoted: m })
-    } catch (error) {
-        console.error('[MENU PREVIEW]', error.message)
-        await conn.sendMessage(m.chat, { text }, { quoted: m })
+var handler = async (m, { conn, usedPrefix, text: input }) => {
+    const allGroups = await getRegisteredCommands()
+    const rawQuery = String(input || '').trim()
+    if (/^buscar$/i.test(rawQuery)) return m.reply(`Uso: ${usedPrefix}menu buscar <comando o texto>`)
+    const searchQuery = rawQuery.replace(/^buscar\s+/i, '').trim()
+    const groups = searchQuery ? filterCommandGroups(allGroups, searchQuery) : allGroups
+    const displayQuery = searchQuery.replace(/[\r\n]+/g, ' ').slice(0, 60)
+
+    if (searchQuery && !groups.size) {
+        return m.reply(`No encontré comandos que coincidan con "${displayQuery}".`)
     }
+
+    const commandCount = [...groups.values()].flat().reduce((total, entry) => total + entry.aliases.length, 0)
+    const menuText = formatMenu(groups, usedPrefix, m, commandCount, displayQuery)
+    await conn.sendMessage(m.chat, { text: menuText }, { quoted: m })
 }
 
-handler.help = ['menu']
+handler.help = ['menu', 'menu buscar <comando o texto>']
 handler.tags = ['main']
 handler.command = ['menu', 'help', 'comandos', 'h']
 

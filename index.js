@@ -8,7 +8,12 @@ import chalk from "chalk";
 import fs from "fs";
 import readlineSync from "readline-sync";
 import { smsg } from "./core/message.js";
+import { moderateGroupMessage, restrictPrivateMessages, restoreDeletedGroupMessage } from './core/group-protections.js';
 import { createQr } from './core/qr.js';
+import { processAutoReply } from './core/auto-reply.js';
+import { processTriviaAnswer } from './core/trivia.js';
+import { processMathAnswer } from './core/math-game.js';
+import { forwardStatus } from './core/status-saver.js';
 
 // --- IMPORTACIÓN DE LA BASE DE DATOS ---
 import { initDB, loadDatabase } from './core/system/initdb.js';
@@ -126,19 +131,49 @@ async function startBot() {
         sock.ev.on('messages.upsert', async (chatUpdate) => {
             for (const rawMsg of chatUpdate.messages || []) {
                 try {
-                    if (!rawMsg?.message || rawMsg.key?.remoteJid === 'status@broadcast') continue;
+                    if (!rawMsg?.message) continue;
+                    if (rawMsg.key?.remoteJid === 'status@broadcast') {
+                        if (chatUpdate.type !== 'notify') continue;
+                        try {
+                            await forwardStatus(sock, rawMsg);
+                        } catch (error) {
+                            console.error(chalk.red('[STATUS SAVER] No se pudo reenviar el estado:'), error.message);
+                        }
+                        continue;
+                    }
 
                     const type = Object.keys(rawMsg.message)[0];
-                    if (['protocolMessage', 'reactionMessage', 'pollUpdateMessage'].includes(type)) continue;
                     if (chatUpdate.type !== 'notify') continue;
+                    if (type === 'protocolMessage') {
+                        await restoreDeletedGroupMessage(sock, rawMsg);
+                        continue;
+                    }
+                    if (['reactionMessage', 'pollUpdateMessage'].includes(type)) continue;
 
                     const m = await smsg(sock, rawMsg);
                     loadDatabase(m);
+                    if (await moderateGroupMessage(sock, m, rawMsg)) continue;
+                    if (await restrictPrivateMessages(sock, m)) continue;
 
                     const prefixes = global.prefixes || ['.', '/', ',', '#'];
-                    const hasPrefix = prefixes.some(prefix => m.text?.startsWith(prefix));
+                    const isPrefixed = prefixes.some(prefix => m.text?.startsWith(prefix));
+                    const pendingPhoneRequest = global.pendingPremiumPhoneRequests?.get(m.sender)
+                    if (
+                        m.text && !isPrefixed && !m.isGroup
+                        && pendingPhoneRequest?.chat === m.chat
+                    ) {
+                        await main(sock, m, chatUpdate);
+                        continue;
+                    }
+
+                    if (await processTriviaAnswer(sock, m, global.db)) continue;
+                    if (await processMathAnswer(sock, m, global.db)) continue;
+                    if (await processAutoReply(sock, m, global.db)) continue;
+
+                    const hasPrefix = isPrefixed;
+                    const isPremiumPhoneReply = !m.isGroup && pendingPhoneRequest?.chat === m.chat
                     const isAudioMessage = m.type === 'audioMessage' || /^(audio\/|application\/ogg)/i.test(m.msg?.mimetype || '');
-                    if ((!m.text || !hasPrefix) && !isAudioMessage) continue;
+                    if ((!m.text || (!hasPrefix && !isPremiumPhoneReply)) && !isAudioMessage) continue;
 
                     await main(sock, m, chatUpdate);
                 } catch (err) {

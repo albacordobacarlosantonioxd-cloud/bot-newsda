@@ -12,8 +12,11 @@ const get = (command, path, args = [], options = {}) => ({
     defaults: options.defaults || {},
     includeApiKey: options.includeApiKey ?? true,
     output: options.output || 'text',
+    responseType: options.responseType || 'json',
+    animatedField: options.animatedField,
     category: options.category || 'Otros',
     title: options.title || command,
+    aliases: options.aliases || [],
     mediaField: options.mediaField,
     nsfw: options.nsfw || false,
     existing: options.existing,
@@ -43,6 +46,14 @@ const endpoints = [
     get('tiktokv2', '/dl/tiktokv2', ['url'], { output: 'video', category: 'Descargas', existing: 'tiktokv2' }),
     get('threads', '/dl/threads', ['url'], { output: 'media', category: 'Descargas', existing: 'threads' }),
     get('youtubeplay', '/dl/youtubeplay', ['query', 'type', 'quality'], { required: ['query', 'type'], defaults: { quality: '480' }, output: 'media', category: 'Descargas' }),
+    get('youtubeplayprivate', '/dl/youtubeplay-private', ['query', 'type', 'quality'], {
+        required: ['query', 'type'],
+        defaults: { quality: 'auto' },
+        output: 'media',
+        category: 'Descargas',
+        title: 'YouTube Play Privado',
+        aliases: ['playprivate', 'playprivado']
+    }),
     get('terabox', '/dl/terabox', ['url'], { output: 'document', category: 'Descargas', existing: 'terabox' }),
     get('deezer', '/dl/deezer', ['url'], { includeApiKey: false, output: 'audio', category: 'Descargas', existing: 'deezer' }),
 
@@ -53,7 +64,7 @@ const endpoints = [
     get('ssweb', '/tools/ssweb', ['url', 'device'], { category: 'Herramientas', existing: 'ssweb', output: 'image' }),
     get('npmsearch', '/tools/npmjs', ['query', 'type'], { category: 'Herramientas', includeApiKey: false }),
     get('lyrics', '/tools/lyrics', ['query', 'server'], { category: 'Herramientas', title: 'Buscar letras' }),
-    post('shazam', '/tools/whatmusic-shazam', ['url'], { required: ['url'], defaults: { method: 'url' }, mediaField: 'url', includeApiKey: false, category: 'Herramientas', title: 'Identificar audio' }),
+    post('shazam', '/tools/whatmusic-shazam', ['url'], { required: ['url'], defaults: { method: 'url' }, mediaField: 'url', includeApiKey: false, category: 'Herramientas', title: 'Identificar audio', aliases: ['whatmusic', 'quemusica', 'quemusicaes'] }),
     get('shortlink', '/tools/shortlink', ['url', 'alias'], { required: ['url'], includeApiKey: false, category: 'Herramientas', existing: 'acortador' }),
     get('clima', '/tools/clima', ['city', 'version', 'fields'], { required: ['city', 'version'], defaults: { version: 'auto' }, includeApiKey: false, category: 'Herramientas', existing: 'clima' }),
     post('removebg', '/tools/removebg', ['url'], { defaults: { method: 'url' }, mediaField: 'url', category: 'Herramientas', existing: 'rbg', output: 'image' }),
@@ -63,7 +74,15 @@ const endpoints = [
     get('minecraft', '/tools/minecraft', ['host', 'edition'], { category: 'Herramientas' }),
     post('evoupload', '/tools/upload', ['url', 'server', 'author'], { required: ['url'], defaults: { method: 'url', server: 'evogb', author: 'Charly Bot' }, mediaField: 'url', includeApiKey: false, category: 'Herramientas', title: 'Subir archivo', output: 'text' }),
     post('ocr', '/tools/ocr', ['url', 'model'], { required: ['url'], defaults: { method: 'url', model: 'ocr-normal' }, mediaField: 'url', includeApiKey: false, category: 'Herramientas', title: 'Leer texto de imagen' }),
-    get('bratimage', '/tools/brat', ['text', 'animated'], { required: ['text', 'animated'], defaults: { animated: 'false' }, includeApiKey: false, category: 'Herramientas', output: 'image' }),
+    get('bratimage', '/tools/brat', ['text', 'animated'], {
+        required: ['text'],
+        defaults: { animated: 'false' },
+        responseType: 'auto',
+        animatedField: 'animated',
+        category: 'Herramientas',
+        output: 'image',
+        title: 'BRAT'
+    }),
     get('translate', '/tools/translate', ['text', 'to'], { required: ['text'], includeApiKey: false, category: 'Herramientas', existing: 'translate' }),
     post('compressimage', '/tools/compress-image', ['url', 'level'], { required: ['url'], defaults: { method: 'url', level: 'recommended' }, mediaField: 'url', category: 'Herramientas', existing: 'compressimagen', output: 'image' }),
     post('compresspdf', '/tools/compress-pdf', ['url', 'level'], { required: ['url'], defaults: { method: 'url', level: 'recommended' }, mediaField: 'url', category: 'Herramientas', existing: 'compresspdf', output: 'document' }),
@@ -93,8 +112,18 @@ const endpoints = [
     get('telegramstalk', '/stalking/telegram', ['channel'], { category: 'Perfiles' }),
     get('githubstalk', '/stalking/github', ['username'], { category: 'Perfiles', existing: 'githubstalk' }),
 
-    get('aifree', '/ai/free', ['text', 'role', 'model', 'json'], { includeApiKey: false, category: 'IA' }),
-    get('evogpt', '/ai/chatgpt', ['text'], { category: 'IA', title: 'ChatGPT Evo' }),
+    get('aifree', '/ai/free', ['text', 'role', 'model', 'json', 'max_tokens', 'temperature', 'top_p'], {
+        required: ['text'],
+        defaults: {
+            role: 'Eres un asistente útil, claro y preciso. Responde en español.',
+            model: 'pro',
+            json: 'false'
+        },
+        includeApiKey: false,
+        category: 'IA',
+        title: 'AI Free'
+    }),
+    get('chatgpt', '/ai/chatgpt', ['text'], { aliases: ['gpt', 'evogpt'], category: 'IA', title: 'ChatGPT Evo' }),
     get('gptprompt', '/ai/gptprompt', ['text', 'prompt'], { category: 'IA' }),
     get('copilot', '/ai/copilot', ['text'], { includeApiKey: false, category: 'IA' }),
     get('gemini', '/ai/gemini', ['text', 'prompt'], { category: 'IA' }),
@@ -134,6 +163,13 @@ const endpoints = [
     get('danbooru', '/nsfw/danbooru', ['keyword'], { includeApiKey: false, category: 'Adulto', nsfw: true, output: 'image' }),
     get('xvideossearch', '/nsfw/search/xvideos', ['query'], { includeApiKey: false, category: 'Adulto', nsfw: true }),
 
+    get('animeinteraction', '/sfw/interaction', ['type'], {
+        required: [],
+        category: 'Anime',
+        output: 'media',
+        title: 'Anime Interaction',
+        aliases: ['animeinteraccion']
+    }),
     get('sfwrandom', '/sfw/rnd', ['type'], { includeApiKey: false, category: 'SFW', output: 'media' }),
     get('sfwrandomv2', '/sfw/rnd/v2', ['type'], { includeApiKey: false, category: 'SFW', output: 'media' }),
     get('sfwloli', '/sfw/loli', [], { includeApiKey: false, category: 'SFW', output: 'image' }),
@@ -164,7 +200,7 @@ const endpoints = [
 ]
 
 const commands = endpoints.filter(item => !item.existing && !item.blocked)
-const endpointByCommand = new Map(commands.map(item => [item.command, item]))
+const endpointByCommand = new Map(commands.flatMap(item => [item.command, ...item.aliases].map(name => [name, item])))
 const categories = [...new Set(endpoints.map(item => item.category))]
 
 function parseInput(endpoint, text, hasAttachment) {
@@ -197,14 +233,24 @@ function parseInput(endpoint, text, hasAttachment) {
 
 function commandUsage(endpoint, usedPrefix) {
     const automaticFields = new Set(['username', 'guildName', 'servername', 'avatar', 'memberCount', 'userLevel', 'currxp', 'needxp', 'level'])
-    const fields = endpoint.args.filter(field => !Object.hasOwn(endpoint.defaults, field) && !automaticFields.has(field) && field !== endpoint.mediaField)
+    const fields = endpoint.args
+        .filter(field => !Object.hasOwn(endpoint.defaults, field) && !automaticFields.has(field) && field !== endpoint.mediaField)
+        .map(field => endpoint.required.includes(field) ? field : `[${field}]`)
     const args = fields.length ? ` ${fields.join(' | ')}` : ''
     const media = endpoint.mediaField ? ` [URL o archivo citado para ${endpoint.mediaField}]` : ''
-    return `Uso: ${usedPrefix}${endpoint.command}${args}${media}`
+    const commandNames = [endpoint.command, ...endpoint.aliases]
+        .map(command => `${usedPrefix}${command}`)
+        .join(' / ')
+    return `Uso: ${commandNames}${args}${media}`
 }
 
-function mediaType(endpoint, item, url) {
+function mediaType(endpoint, item, url, params) {
     if (endpoint.output !== 'media') return endpoint.output
+    const requestedType = String(params.type || '').toLowerCase()
+    if (endpoint.path.startsWith('/dl/youtubeplay') && ['audio', 'video'].includes(requestedType)) {
+        return requestedType
+    }
+
     const mime = `${item?.mimetype || item?.mimeType || item?.type || ''}`.toLowerCase()
     if (mime.includes('audio') || /\.(mp3|m4a|ogg|opus|wav)(\?|$)/i.test(url)) return 'audio'
     if (mime.includes('image') || /\.(jpe?g|png|webp|gif)(\?|$)/i.test(url)) return 'image'
@@ -218,10 +264,13 @@ function toReadableText(data) {
     return stripEmojis(text.length > 3500 ? `${text.slice(0, 3500)}\n[Respuesta truncada]` : text)
 }
 
-function makeMediaMessage(endpoint, data, url) {
+function makeMediaMessage(endpoint, data, url, params) {
     const item = extractMediaItem(data)
-    const type = mediaType(endpoint, item, url)
     const caption = `${item.title || item.name || endpoint.title}\nCharly Bot`
+    if (endpoint.animatedField && String(params[endpoint.animatedField]).toLowerCase() === 'true') {
+        return { video: { url }, mimetype: 'image/gif', gifPlayback: true, caption }
+    }
+    const type = mediaType(endpoint, item, url, params)
     if (type === 'audio') return {
         audio: { url },
         mimetype: item.mimetype || item.mimeType || 'audio/mpeg',
@@ -231,6 +280,14 @@ function makeMediaMessage(endpoint, data, url) {
     if (type === 'document') return { document: { url }, mimetype: item.mimetype || item.mimeType || 'application/octet-stream', fileName: item.fileName || item.filename || `${endpoint.command}`, caption }
     if (type === 'image') return { image: { url }, caption }
     return { video: { url }, caption, mimetype: item.mimetype || item.mimeType || 'video/mp4' }
+}
+
+function makeBinaryMediaMessage(endpoint, buffer, params) {
+    const caption = `${endpoint.title}\nCharly Bot`
+    if (endpoint.animatedField && String(params[endpoint.animatedField]).toLowerCase() === 'true') {
+        return { video: buffer, mimetype: 'image/gif', gifPlayback: true, caption }
+    }
+    return { image: buffer, mimetype: 'image/png', caption }
 }
 
 async function uploadQuotedMedia(endpoint, m, values) {
@@ -243,6 +300,10 @@ async function uploadQuotedMedia(endpoint, m, values) {
 }
 
 async function addAutomaticFields(values, endpoint, m, conn, user) {
+    if (endpoint.args.includes('session') && !values.session) {
+        values.session = `${m.chat || 'private'}:${m.sender || 'anonymous'}`
+    }
+
     const metadataFields = ['username', 'guildName', 'servername', 'avatar', 'memberCount', 'userLevel', 'currxp', 'needxp', 'level']
     if (!metadataFields.some(field => endpoint.args.includes(field))) return
 
@@ -299,14 +360,21 @@ async function runEndpoint(endpoint, m, context) {
     try {
         const data = endpoint.method === 'POST'
             ? await evoPostForm(endpoint.path, params, { includeApiKey: endpoint.includeApiKey })
-            : await evoGet(endpoint.path, params, { includeApiKey: endpoint.includeApiKey })
+            : await evoGet(endpoint.path, params, {
+                includeApiKey: endpoint.includeApiKey,
+                responseType: endpoint.responseType
+            })
 
         if (!apiSucceeded(data)) return m.reply(`La API no pudo completar la solicitud.\n${toReadableText(data)}`)
 
         if (endpoint.output !== 'text') {
+            if (Buffer.isBuffer(data)) {
+                await conn.sendMessage(m.chat, makeBinaryMediaMessage(endpoint, data, params), { quoted: m })
+                return
+            }
             const url = extractMediaUrl(data)
             if (url) {
-                await conn.sendMessage(m.chat, makeMediaMessage(endpoint, data, url), { quoted: m })
+                await conn.sendMessage(m.chat, makeMediaMessage(endpoint, data, url, params), { quoted: m })
                 return
             }
         }
@@ -322,7 +390,9 @@ const handler = async (m, context) => {
         const sections = categories.map(category => {
             const names = endpoints
                 .filter(item => item.category === category && !item.blocked)
-                .flatMap(item => (item.existing || item.command).split(' / '))
+                .flatMap(item => item.existing
+                    ? item.existing.split(' / ')
+                    : [item.command, ...item.aliases])
             return `*${category}*\n${names.map(name => `${context.usedPrefix}${name}`).join(' · ')}`
         })
         return m.reply(`┏━━━━━━━━━━━━━━━━━━━━┓\n┃   CATÁLOGO DE EVO   ┃\n┗━━━━━━━━━━━━━━━━━━━━┛\n\n${sections.join('\n\n')}`)
@@ -335,7 +405,7 @@ const handler = async (m, context) => {
 
 handler.help = ['evo', ...commands.map(item => commandUsage(item, '.'))]
 handler.tags = ['evo']
-handler.command = ['evo', ...commands.map(item => item.command)]
+handler.command = ['evo', ...commands.flatMap(item => [item.command, ...item.aliases])]
 
 export { endpoints as evoEndpoints }
 export default handler

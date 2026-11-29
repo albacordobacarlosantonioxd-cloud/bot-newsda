@@ -7,17 +7,11 @@ var handler = async (m, { conn, text, usedPrefix, command }) => {
     try {
         const data = await evoGet('/ai/claude', { text: query })
 
-        if (!apiSucceeded(data)) return m.reply('*Sin respuesta del servidor.*')
+        if (!apiSucceeded(data) || typeof data.result !== 'string' || !data.result.trim()) {
+            return m.reply('*Sin respuesta del servidor.*')
+        }
 
-        let response = `┏━━━━━━━━━━━━━━━━┓\n`
-        response += `┃    *CLAUDE AI*  ┃\n`
-        response += `┗━━━━━━━━━━━━━━━━┛\n\n`
-        response += `*Respuesta:*\n${data.result}\n\n`
-        response += `━━━━━━━━━━━━━━━━━━━━\n`
-        response += `Charly Developer`
-
-        // Usamos m.reply que ya está vinculado a m.chat y al quoted
-        await m.reply(response)
+        await conn.sendMessage(m.chat, { text: data.result }, { quoted: m })
     } catch (e) {
         console.error(e)
         m.reply('*Error de conexión con Evo.*')

@@ -130,6 +130,10 @@ export async function getCommand(commandName) {
     return registry.get(commandName) || null
 }
 
+export async function getCommandCount() {
+    return (await getCommandRegistry()).size
+}
+
 export async function reloadCommands() {
     const result = await buildCommandRegistry({ cacheBust: true })
     if (result.errors.length) return { success: false, loadedFiles: 0, aliases: 0, errors: result.errors }

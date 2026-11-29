@@ -90,7 +90,7 @@ const handler = async (m, { conn, text, usedPrefix, command }) => {
 
         const videoBuffer = await convertToMobileMp4(sourceVideoBuffer)
         const jpegThumbnail = await getVideoThumbnail(videoBuffer)
-        const details = { ...(searchItem || {}), ...video }
+        const details = { ...(searchItem || {}), ...video, sourceUrl: youtubeUrl }
         const title = safeMediaFilename(details.title || details.name, 'youtube-video')
         await conn.sendMessage(m.chat, {
             video: videoBuffer,

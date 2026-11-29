@@ -10,6 +10,7 @@ import videoHandler from '../cmds/descargas/video.js'
 import playHandler from '../cmds/descargas/play.js'
 import pinterestHandler from '../cmds/descargas/pinterest.js'
 import spotifyHandler from '../cmds/descargas/spotify.js'
+import socialdlHandler from '../cmds/descargas/socialdl.js'
 import ytsearchHandler from '../cmds/herramientas/ytsearch.js'
 import menuHandler from '../cmds/main/menu.js'
 import evoCatalog from '../cmds/evo_catalog.js'
@@ -71,6 +72,36 @@ function commandContext(command, text) {
     return { m, conn, messages, replies, context: { conn, command, text, usedPrefix: '.' } }
 }
 
+test('.fb sends Facebook v2 binary MP4 responses', async () => {
+    const video = Buffer.from('000000206674797069736f6d', 'hex')
+    const requests = mockApi(url => {
+        assert.equal(url.pathname, '/dl/facebookv2')
+        return new Response(video, { headers: { 'content-type': 'video/mp4' } })
+    })
+    const command = commandContext('fb', 'https://www.facebook.com/share/r/example/')
+
+    await socialdlHandler(command.m, command.context)
+
+    assert.equal(requests.length, 1)
+    assert.deepEqual(command.messages[0].video, video)
+    assert.equal(command.messages[0].mimetype, 'video/mp4')
+    assert.equal(command.replies.length, 0)
+})
+
+test('.fbv1 keeps using the Facebook endpoint that returns a download URL', async () => {
+    const requests = mockApi(url => {
+        assert.equal(url.pathname, '/dl/facebook')
+        return { status: true, result: { downloadUrl: 'https://cdn.example/video.mp4', mimetype: 'video/mp4' } }
+    })
+    const command = commandContext('fbv1', 'https://www.facebook.com/share/r/example/')
+
+    await socialdlHandler(command.m, command.context)
+
+    assert.equal(requests.length, 1)
+    assert.deepEqual(command.messages[0].video, { url: 'https://cdn.example/video.mp4' })
+    assert.equal(command.replies.length, 0)
+})
+
 function createVideoFixture() {
     return execFileSync(ffmpegPath, [
         '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=64x64:d=1',
@@ -124,6 +155,7 @@ test('.ytmp3 searches first, downloads that URL, and sends audio last', async ()
     assert.equal(requests[1].url.searchParams.get('url'), 'https://www.youtube.com/watch?v=abcdefghijk')
     assert.equal(command.messages[0].image.url, 'https://img.example/cover.jpg')
     assert.match(command.messages[0].caption, /Autor: Artista/)
+    assert.match(command.messages[0].caption, /Enlace: https:\/\/www\.youtube\.com\/watch\?v=abcdefghijk/)
     assert.match(command.messages[0].caption, /Me gusta: 45/)
     assert.match(command.messages[0].caption, /Emisión: 2025-01-01/)
     assert.equal(command.messages.at(-1).audio.url, 'https://cdn.example/audio.mp3')
@@ -153,6 +185,7 @@ test('.ytmp3 and .ytmp4 accept search text while .ytmp3 accepts a direct link', 
 
     assert.deepEqual(requests.map(request => request.url.pathname), ['/dl/ytmp3', '/search/yt', '/dl/ytmp4', '/video.mp4'])
     assert.equal(requests[0].url.searchParams.get('url'), 'https://youtu.be/abcdefghijk')
+    assert.match(audio.messages[0].text, /Enlace: https:\/\/youtu\.be\/abcdefghijk/)
     assert.equal(requests[2].url.searchParams.get('quality'), '480')
     assert.notDeepEqual(video.messages.at(-1).video, videoBytes)
     const decoded = spawnSync(ffmpegPath, [
@@ -193,7 +226,10 @@ test('.video and .ytmp4 use the same video endpoint at quality 480', async () =>
     assert.equal(command.messages[0].seconds, 192)
     assert.match(command.messages[0].caption, /Título: Direct video/)
     assert.match(command.messages[0].caption, /Autor: Direct author/)
+    assert.match(command.messages[0].caption, /Enlace: https:\/\/youtu\.be\/abcdefghijk/)
     assert.equal(command.messages[0].image, undefined)
+    assert.deepEqual(ytmp3Handler.command, ['ytmp3', 'ytaudio'])
+    assert.equal(await getCommand('ytaudio'), ytmp3Handler)
     assert.deepEqual(videoHandler.command, ['video', 'ytmp4', 'ytvideo'])
     assert.deepEqual((await getCommand('ytvideo')).command, videoHandler.command)
 })
@@ -497,7 +533,7 @@ test('Pinterest URL input calls the downloader without searching', async () => {
     assert.equal(command.replies.length, 0)
 })
 
-test('menu sends its cover preview and every command in one message', async () => {
+test('menu sends every command as text without an image preview', async () => {
     const messages = []
     const conn = { sendMessage: async (_chat, content) => messages.push(content) }
     await menuHandler({ chat: 'test-chat', sender: '123@s.whatsapp.net', pushName: 'Usuario' }, { conn, usedPrefix: '.' })
@@ -505,8 +541,8 @@ test('menu sends its cover preview and every command in one message', async () =
     const completeMenu = menuMessage?.text || ''
 
     assert.equal(messages.length, 1)
-    assert.equal(menuMessage.contextInfo.externalAdReply.title, 'CHARLY BOT · GRIMORIO')
-    assert.equal(menuMessage.contextInfo.externalAdReply.thumbnailUrl, 'https://i.postimg.cc/rsLZrVxy/mi-imagen-del-menu.png')
+    assert.equal(menuMessage.contextInfo, undefined)
+    assert.doesNotMatch(JSON.stringify(menuMessage), /i\.postimg\.cc/)
     assert.match(completeMenu, /╭━━━〔 ✦ CHARLY BOT ✦ 〕━━━╮/)
     assert.match(completeMenu, /│ Hola, Usuario/)
     assert.match(completeMenu, /CONTENIDO PARA ADULTOS[^\n]*\n│ \.nsfwinteraction\n│   Envía contenido adulto de la interacción seleccionada\./)
@@ -514,39 +550,73 @@ test('menu sends its cover preview and every command in one message', async () =
     assert.ok(completeMenu.length > 10000)
     assert.ok(completeMenu.length < 65536)
     const aliases = [...completeMenu.matchAll(/(?:^|│ | \/ )\.([a-z0-9_-]+)/gmi)].map(match => match[1])
-    assert.equal(aliases.length, 288)
+    assert.equal(aliases.length, 467)
     assert.equal(new Set(aliases).size, aliases.length)
-    for (const alias of ['ytmp3', 'ytmp4', 'ytvideo', 'video', 'play', 'play2', 'spotify', 'reload', 'recargar']) {
+    for (const alias of [
+        'ytmp3', 'ytaudio', 'ytmp4', 'ytvideo', 'video', 'play', 'play2', 'playprivate', 'playprivado',
+        'youtubeplayprivate', 'animeinteraction', 'animeinteraccion', 'spotify', 'reload', 'recargar',
+        'welcome', 'bienvenida', 'goodbye', 'despedida',
+        'codeprem', 'cancelprem', 'qrprem',
+        'genpremium', 'premiumtoken', 'addpremium', 'premiumadd', 'delpremium', 'premiumdel',
+        'premiumlist', 'premiums', 'revokepremium', 'revoketoken', 'premium',
+        'ban', 'unban', 'banlist', 'subbots', 'listsubbots', 'stopbot', 'stopsubbot',
+        'balance', 'daily', 'work', 'order', 'shop', 'buy', 'inventory', 'sell', 'pay', 'richest', 'economy',
+        'bank', 'banco', 'aventura', 'cazar', 'minar', 'curar', 'comprarpocion', 'rpg',
+        'rw', 'claim', 'myclaims', 'coleccion', 'mywaifus', 'miswaifus', 'listawaifus', 'topwaifus',
+        'anti', 'antilink', 'antispam', 'antisubbots', 'antifake', 'antifakes', 'antidelete', 'antiviewonce', 'antiprivado',
+        'autoreply', 'autoresponder', 'statussaver', 'estadosaver', 'trivia', 'acertijo', 'math', 'ppt',
+        'meme', 'hug', 'pat', 'cry', 'laugh', 'verdad', 'reto', 'zodiac', 'amistad',
+        'encuesta', 'poll', 'infogrupo', 'warn', 'warnlist', 'toimg', 'wm', 'whatmusic', 'quemusica', 'quemusicaes',
+        'status', 'botstatus', 'evocheck', 'evohealth', 'githubsearch', 'ghsearch', 'infoanime', 'animeinfo', 'acept',
+        'chatgpt', 'gpt', 'brat', 'btrat'
+    ]) {
         assert.ok(aliases.includes(alias))
     }
-    assert.match(completeMenu, /│ \.ytmp3\n│   Busca y descarga audio MP3 de YouTube\./)
+    assert.match(completeMenu, /│ \.ytmp3 \/ \.ytaudio\n│   Busca y descarga audio MP3 de YouTube\./)
     assert.match(completeMenu, /│ \.play2\n│   Busca en YouTube y envía el video correspondiente\./)
     assert.match(completeMenu, /│ \.pinterest(?: \/ \.[a-z0-9_-]+)*\n│   Busca imágenes de Pinterest o procesa un enlace de pin\./)
     assert.doesNotMatch(completeMenu, /Descripción no configurada\./)
     assert.doesNotMatch(completeMenu, /usa el servicio Evo|Utilidad del bot:|Ejecuta la función/)
 })
 
-test('menu text is still sent if WhatsApp rejects the cover preview', async () => {
+test('menu search filters commands by alias and description without accents', async () => {
     const messages = []
-    const errors = []
-    const originalError = console.error
+    const conn = { sendMessage: async (_chat, content) => messages.push(content) }
+    await menuHandler(
+        { chat: 'test-chat', sender: '123@s.whatsapp.net', pushName: 'Usuario' },
+        { conn, usedPrefix: '.', text: 'buscar informacion' }
+    )
+
+    const menuText = messages[0]?.text || ''
+    assert.match(menuText, /🔎 Resultados para "informacion"/)
+    assert.match(menuText, /información/i)
+    assert.doesNotMatch(menuText, /\.ytmp3/)
+})
+
+test('menu search reports when no commands match', async () => {
+    let reply
+    await menuHandler(
+        { chat: 'test-chat', sender: '123@s.whatsapp.net', reply: async text => { reply = text } },
+        { conn: {}, usedPrefix: '.', text: 'buscar comando-inexistente' }
+    )
+
+    assert.match(reply, /No encontré comandos/)
+})
+
+test('menu URL is stored outside the menu message', async () => {
+    await import('../settings.js')
+    assert.equal(global.menuImageUrl, 'https://i.postimg.cc/rsLZrVxy/mi-imagen-del-menu.png')
+
+    const messages = []
     const conn = {
-        sendMessage: async (_chat, content) => {
-            if (content.contextInfo?.externalAdReply) throw new Error('preview unavailable')
-            messages.push(content)
-        }
+        sendMessage: async (_chat, content) => messages.push(content)
     }
 
-    console.error = (...args) => errors.push(args)
-    try {
-        await menuHandler({ chat: 'test-chat', sender: '123@s.whatsapp.net' }, { conn, usedPrefix: '.' })
-    } finally {
-        console.error = originalError
-    }
+    await menuHandler({ chat: 'test-chat', sender: '123@s.whatsapp.net' }, { conn, usedPrefix: '.' })
 
     assert.equal(messages.length, 1)
     assert.match(messages[0].text, /CHARLY BOT/)
-    assert.match(errors[0][0], /\[MENU PREVIEW\]/)
+    assert.doesNotMatch(JSON.stringify(messages[0]), /i\.postimg\.cc/)
 })
 
 test('custom YouTube commands are not intercepted by the generic Evo catalog', () => {

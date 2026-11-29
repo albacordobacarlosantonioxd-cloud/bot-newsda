@@ -2,9 +2,27 @@ import fetch from 'node-fetch';
 import chalk from 'chalk';
 
 export default async (client) => {
-    // Evento: Cambio en los participantes (Entradas, Salidas, Promociones)
     client.ev.on('group-participants.update', async (anu) => {
         try {
+            const chatSettings = global.db?.chats?.[anu.id] || {}
+            if (anu.action === 'add' && chatSettings.antiFake && Array.isArray(chatSettings.antiFakePrefixes) && chatSettings.antiFakePrefixes.length) {
+                for (const jid of anu.participants) {
+                    const number = jid.split('@')[0].replace(/\D/g, '')
+                    const allowed = chatSettings.antiFakePrefixes.some(prefix => number.startsWith(prefix))
+                    if (!allowed) {
+                        await client.sendMessage(anu.id, {
+                            text: `🛡️ @${jid.split('@')[0]} tiene un prefijo telefónico fuera de la lista permitida. Revísalo manualmente; no se expulsó a nadie.`,
+                            mentions: [jid]
+                        })
+                    }
+                }
+            }
+
+            const setting = anu.action === 'add'
+                ? 'welcome'
+                : ['remove', 'leave'].includes(anu.action) ? 'goodbye' : null
+            if (!setting || chatSettings[setting] === false) return
+
             const metadata = await client.groupMetadata(anu.id).catch(() => null);
             if (!metadata) return;
 
@@ -13,11 +31,9 @@ export default async (client) => {
             for (const p of anu.participants) {
                 const jid = p;
                 const phone = jid.split('@')[0];
-                
-                // Intentar obtener foto de perfil, si no, una por defecto
+
                 const pp = await client.profilePictureUrl(jid, 'image').catch(() => 'https://cdn.yuki-wabot.my.id/files/2PVh.jpeg');
 
-                // Lógica de Bienvenida (ADD)
                 if (anu.action === 'add') {
                     const caption = `╭┈──̇─̇─̇────̇─̇─̇──◯◝
 ┊「 *Bienvenido (⁠ ⁠ꈍ⁠ᴗ⁠ꈍ⁠)* 」
@@ -32,7 +48,6 @@ export default async (client) => {
                     await client.sendMessage(anu.id, { image: { url: pp }, caption, mentions: [jid] });
                 }
 
-                // Lógica de Despedida (REMOVE/LEAVE)
                 if (anu.action === 'remove' || anu.action === 'leave') {
                     const caption = `╭┈──̇─̇─̇────̇─̇─̇──◯◝
 ┊「 *Hasta pronto (⁠╥⁠﹏⁠╥⁠)* 」
@@ -48,12 +63,10 @@ export default async (client) => {
                 }
             }
         } catch (err) {
-            // Log minimalista en gris como te gusta
             console.log(chalk.gray(`[ EVENT ERROR ] → ${err.message}`));
         }
     });
 
-    // Evento: Alertas de cambios en el grupo (Nombre, Foto, etc.)
     client.ev.on('messages.upsert', async ({ messages }) => {
         const m = messages[0];
         if (!m.messageStubType) return;
