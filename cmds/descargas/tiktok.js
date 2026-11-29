@@ -9,8 +9,8 @@ const handler = async (m, { conn, text, usedPrefix, command }) => {
         const data = await evoGet(endpoint, { url: query })
         if (!apiSucceeded(data)) return m.reply('⚠️ No se pudo descargar ese TikTok.')
 
-        const video = extractMediaItem(data)
-        const videoUrl = extractMediaUrl(data)
+        const video = extractMediaItem(data) || {}
+        const videoUrl = data?.dl || data?.data?.dl || data?.result?.dl || video?.dl || extractMediaUrl(data)
         if (!videoUrl) return m.reply('⚠️ La API no devolvió un enlace de video.')
 
         await conn.sendMessage(m.chat, {
